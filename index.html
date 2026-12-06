@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heads That Steer or Block</title>
+<meta name="description" content="Which attention heads really steer or block what a vision-language model sees, and how to check them. Findings, limits of current practice, and a recipe.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #fbfaf8; --surface-1: #ffffff; --surface-2: #f3f1ed; --border: #e2ded6;
+  --text-primary: #191919; --text-secondary: #5c5c5c; --text-tertiary: #8a8a8a;
+  --accent: #1b64be; --accent-soft: #e8f0fb;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --rand: #a3a3a3; --grid: #ece9e3;
+  --seq-0: #f3f7fd; --seq-1: #cce3fd; --seq-2: #9dc8f7; --seq-3: #6aabf1; --seq-4: #338ced; --seq-5: #2370cd; --seq-6: #1757ac; --seq-7: #0e3d7e;
+  --good: #0a7d2c; --bad: #c2382f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #141414; --surface-1: #1c1c1c; --surface-2: #242424; --border: #333333;
+    --text-primary: #efefef; --text-secondary: #a8a8a8; --text-tertiary: #7d7d7d;
+    --accent: #6aabf1; --accent-soft: #1d2a3a;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --rand: #6f6f6f; --grid: #2c2c2c;
+    --seq-0: #1d232c; --seq-1: #0e3d7e; --seq-2: #0f4a96; --seq-3: #1757ac; --seq-4: #1b64be; --seq-5: #2370cd; --seq-6: #338ced; --seq-7: #6aabf1;
+    --good: #3cc463; --bad: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141414; --surface-1: #1c1c1c; --surface-2: #242424; --border: #333333;
+  --text-primary: #efefef; --text-secondary: #a8a8a8; --text-tertiary: #7d7d7d;
+  --accent: #6aabf1; --accent-soft: #1d2a3a;
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --rand: #6f6f6f; --grid: #2c2c2c;
+  --seq-0: #1d232c; --seq-1: #0e3d7e; --seq-2: #0f4a96; --seq-3: #1757ac; --seq-4: #1b64be; --seq-5: #2370cd; --seq-6: #338ced; --seq-7: #6aabf1;
+  --good: #3cc463; --bad: #eb6263;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: 17px/1.65 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 20px; }
+.wide { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+header.hero { padding: 72px 0 28px; border-bottom: 1px solid var(--border); background: linear-gradient(180deg, var(--surface-2), var(--bg)); }
+.kicker { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); margin: 0 0 14px; }
+h1 { font-family: "Source Serif 4", Georgia, serif; font-weight: 600; font-size: clamp(32px, 5.2vw, 50px); line-height: 1.12; margin: 0 0 18px; letter-spacing: -.01em; }
+.lede { font-size: 20px; line-height: 1.55; color: var(--text-secondary); margin: 0 0 28px; }
+.meta { font-size: 14px; color: var(--text-tertiary); margin: 0; }
+h2 { font-family: "Source Serif 4", Georgia, serif; font-weight: 600; font-size: 31px; line-height: 1.2; margin: 64px 0 14px; letter-spacing: -.005em; }
+h3 { font-size: 19px; font-weight: 600; margin: 36px 0 8px; }
+p { margin: 0 0 18px; }
+.num { font-variant-numeric: tabular-nums; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 8px 0 8px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 18px 18px 16px; }
+.tile .big { font-family: "Source Serif 4", Georgia, serif; font-size: 34px; font-weight: 600; line-height: 1.1; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+.tile .small { font-size: 14.5px; line-height: 1.45; color: var(--text-secondary); }
+.tldr { background: var(--surface-1); border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 10px; padding: 18px 22px 6px; margin: 30px 0 0; }
+.tldr h4 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); }
+.tldr ol { margin: 0 0 12px; padding-left: 20px; } .tldr li { margin-bottom: 8px; }
+nav.toc { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); border-bottom: 1px solid var(--border); }
+nav.toc .wide { display: flex; gap: 22px; overflow-x: auto; padding-top: 11px; padding-bottom: 11px; font-size: 14px; white-space: nowrap; scrollbar-width: none; }
+nav.toc a { color: var(--text-secondary); } nav.toc a:hover { color: var(--text-primary); text-decoration: none; }
+.themebtn { margin-left: auto; background: none; border: 1px solid var(--border); color: var(--text-secondary); border-radius: 999px; padding: 2px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+figure { margin: 30px 0 34px; }
+figure img { width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--border); background: #fff; display: block; }
+figcaption { font-size: 14.5px; line-height: 1.5; color: var(--text-secondary); margin-top: 12px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 20px 20px 14px; margin: 26px 0 30px; }
+.card h4 { margin: 0 0 2px; font-size: 16px; font-weight: 600; }
+.card .sub { min-height: 1.5em; margin: 0 0 12px; font-size: 14px; color: var(--text-secondary); }
+.charts2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--text-secondary); margin: 4px 0 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.sw.line { height: 3px; border-radius: 2px; width: 18px; }
+.sw.dash { height: 0; border-top: 2px dashed var(--rand); width: 18px; border-radius: 0; }
+svg text { fill: var(--text-secondary); font: 12px Inter, system-ui, sans-serif; }
+svg .lab { fill: var(--text-primary); }
+details.tbl { margin-top: 6px; font-size: 13.5px; color: var(--text-secondary); }
+details.tbl summary { cursor: pointer; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+th:first-child, td:first-child { text-align: left; }
+th { font-weight: 600; color: var(--text-secondary); font-size: 13px; }
+.heat td.v { text-align: center; font-weight: 500; border: 2px solid var(--surface-1); border-radius: 4px; }
+.prob { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0 8px; }
+.prob div { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px 6px; font-size: 15.5px; }
+.prob b { display: block; margin-bottom: 4px; }
+.recipe { counter-reset: r; list-style: none; padding: 0; margin: 18px 0; }
+.recipe li { position: relative; padding: 14px 16px 12px 58px; background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; }
+.recipe li::before { counter-increment: r; content: counter(r); position: absolute; left: 16px; top: 13px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 14px; }
+.note { font-size: 14.5px; color: var(--text-secondary); background: var(--surface-2); border-radius: 10px; padding: 12px 16px; margin: 18px 0; }
+footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--border); font-size: 14px; color: var(--text-tertiary); }
+#tip { position: fixed; pointer-events: none; z-index: 20; background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; line-height: 1.4; box-shadow: 0 4px 16px rgba(0,0,0,.12); opacity: 0; transition: opacity .08s; max-width: 260px; }
+.hit { fill: transparent; cursor: default; }
+@media (max-width: 760px) {
+  body { font-size: 16px; }
+  .wrap, .wide { padding: 0 16px; }
+  .tiles, .charts2, .prob { grid-template-columns: 1fr; }
+  .card { margin-left: 0 !important; margin-right: 0 !important; padding: 16px 12px 12px; }
+  .charts2 > div { min-width: 0; }
+  h2 { font-size: 26px; margin-top: 52px; }
+  .lede { font-size: 18px; }
+}
+</style>
+</head>
+<body>
+<div id="tip" role="tooltip"></div>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="kicker">Interpretability · Vision-language models</p>
+    <h1>Which attention heads really steer or block what a vision-language model sees?</h1>
+    <p class="lede">Many studies pick a few attention heads that "look at" an image region and then use them to steer the model or to hide the region from it. We tested twelve ways of finding such heads against hundreds of random heads. Three quiet choices decide whether the heads do the job at all.</p>
+    <p class="meta">Project page · results on Qwen3-VL, Gemma-4, Gemma-3n, LLaVA-1.5 and a hybrid Qwen3.5 model</p>
+  </div>
+</header>
+
+<nav class="toc" aria-label="Sections">
+  <div class="wide">
+    <a href="#why">Why it matters</a><a href="#gap">What current practice misses</a><a href="#how">How we tested</a><a href="#findings">Findings</a><a href="#beyond">Beyond the grid</a><a href="#recipe">Recipe</a><a href="#limits">Limits</a>
+    <button class="themebtn" id="themebtn" type="button">Theme</button>
+  </div>
+</nav>
+
+<main>
+<section class="wrap">
+  <div class="tiles" style="margin-top:36px">
+    <div class="tile"><div class="big">18–47%</div><div class="small">of the effect of hiding a region is removed by heads found at the <b>question words or the answer</b>, vs ≤ 2.5% for heads found at the last token.</div></div>
+    <div class="tile"><div class="big">5 vs 63</div><div class="small">heads needed for half of the <b>steering</b> effect vs to <b>block</b> a region on Qwen3-VL-8B.</div></div>
+    <div class="tile"><div class="big">β = 3</div><div class="small">A <b>gentle</b> push steers with the chosen heads. At the common default (β = 10⁴) random heads steer just as well.</div></div>
+  </div>
+  <div class="tldr">
+    <h4>In short</h4>
+    <ol>
+      <li><b>Where you read the attention decides which heads you get.</b> Moving the reading place keeps only about half of the top-100 heads.</li>
+      <li><b>Heads read at the question words or the answer block the region; heads read at the last token do not</b>, although the last token is the usual choice.</li>
+      <li><b>The same heads steer — but only with a gentle push.</b> A strong push cuts them off from the question, so any heads "steer".</li>
+      <li><b>Steering needs few heads, blocking needs many.</b> And a claim that a model "needs" some heads must name the test.</li>
+      <li>The pattern holds on seven benchmarks, free-form captions and four more models, and the recommended edits leave language tasks intact.</li>
+    </ol>
+  </div>
+</section>
+
+<section class="wrap" id="why">
+  <h2>Why it matters</h2>
+  <p>A vision-language model (VLM) reads an image as a long row of image tokens and decides, head by head and layer by layer, which of them to attend to. If a small set of attention heads carries "where to look" into the answer, these heads are a handle: push them toward a region and the answer should follow, cut them off from a region and the model should lose what is there. That handle is attractive for interpretability, for steering a model at test time, for reducing object hallucination, and for checking whether an answer really used the image.</p>
+  <p>The usual recipe is short. Ask the model about one part of an image, score every head by how much attention it puts on that part, keep the top heads, and confirm with one test. Different papers report different heads — and different kinds of success — with this recipe.</p>
+</section>
+
+<section class="wrap" id="gap">
+  <h2>What current practice misses</h2>
+  <p>Looking is not using. A head can put much of its attention on a region and play no part in the answer, and a random group of heads can sometimes move the answer as much as a chosen one. We found five gaps in how visual heads are found and checked:</p>
+  <div class="prob">
+    <div><b>Hidden choices</b>Studies read the attention at different places in the prompt (last token, question words, answer), with different questions and images, without saying that this changes the heads.</div>
+    <div><b>One test</b>Some papers validate heads only by steering, others only by masking. The two ask different questions and can disagree on the same heads.</div>
+    <div><b>Weak random controls</b>One random group, or random heads not matched to the chosen heads' layers. Depth alone changes how far an edit spreads.</div>
+    <div><b>A push that is too strong</b>The common steering strength saturates the heads' attention; then the edit, not the heads, decides the answer.</div>
+    <div style="grid-column:1/-1"><b>Soft read-outs</b>Free-text answers scored by a second model that must always pick something inflate success. We use deterministic letter read-outs and the same items for every test.</div>
+  </div>
+</section>
+
+<section class="wide" id="how">
+  <div class="wrap" style="padding:0"><h2>How we tested it</h2>
+  <p>We crossed the choices made by two published methods: three places where the attention is read (last prompt token, question words, answer tokens), two question types (which panel? / find the object) and two image sets (comics, COCO) — <b>12 ways of finding heads</b>, each giving a group of 100 heads in Qwen3-VL-8B. Every group then faces the same two tests on 2×2 image grids in which the answer depends on one cell:</p>
+  <p><b>Steering (RSC)</b> pushes the heads toward one cell and asks whether the answer follows. <b>Knockout (RKC)</b> hides one cell from the heads and asks whether the answer is lost. Both are reported as a fraction of the effect of editing the image itself (1 = as strong as showing only that cell / graying it). Each group is compared with 250–500 random groups from the same layers, on 199 grids screened so that the answer really needs the cell.</p></div>
+  <figure>
+    <img src="assets/overview.png" alt="Overview: twelve ways of finding heads (question type × attention source × corpus) and two causal tests, steering and knockout, on 2×2 image grids." loading="lazy">
+    <figcaption>Finding heads (top) and the two tests (bottom). Every group S is compared with random groups from the same layers on the same items.</figcaption>
+  </figure>
+</section>
+
+<section class="wrap" id="findings">
+  <h2>Findings</h2>
+
+  <h3>1 · Where the attention is read decides which heads you get</h3>
+  <p>Changing only the reading place keeps a median of <b class="num">52</b> of the top-100 heads; changing the question type keeps <b class="num">70</b>, changing the images <b class="num">84</b>. Two random halves of the same data share <b class="num">96–99</b>, so these are real differences, not noise. Heads picked by total attention on the image, with no target region, share 70–77 heads with the region-based ones but block only a third to half as much — the region in the score matters.</p>
+
+  <h3>2 · Heads read at the question or the answer block the region; heads read at the last token do not</h3>
+  <p>All eight question-word and answer groups remove 18–47% of the effect of hiding the cell in the image — more than every one of 500 random groups (two-sided Holm-corrected p = 0.048 for each). The four last-token groups also beat their random groups, but block almost nothing (≤ 2.5%). All groups can steer at a gentle push, the last-token ones much less.</p>
+  <div class="card" style="margin-left:-20px;margin-right:-20px">
+    <div class="legend" id="leg-main"></div>
+    <div class="charts2">
+      <div><h4>Knockout (RKC)</h4><p class="sub">Bar: found group · tick: best of 500 random</p><div id="c-main-rkc"></div></div>
+      <div><h4>Steering (RSC, β = 3)</h4><p class="sub">Bar: found group · tick: random mean</p><div id="c-main-rsc"></div></div>
+    </div>
+    <details class="tbl"><summary>Show the numbers</summary><div id="t-main"></div></details>
+  </div>
+
+  <h3>3 · The same heads steer, but only with a gentle push</h3>
+  <p>At a gentle push (β = 3) the question-word and answer groups move the answer far more than random heads. At the default of earlier work (β = 10⁴) the steered heads put all their attention on the chosen cell and none on the question; the answer format breaks, and random heads "steer" just as well. Turning down the other cells instead of boosting one avoids this at any strength. The failure is not a rounding artifact: it is the same in float32.</p>
+  <div class="card" style="margin-left:-20px;margin-right:-20px">
+    <div class="legend" id="leg-beta"></div>
+    <div class="charts2">
+      <div><h4>Steering by push strength</h4><p class="sub">Mean RSC · dashed: random groups</p><div id="c-beta"></div></div>
+      <div><h4>Broken answers by push strength</h4><p class="sub">Letters hold &lt; 90% of the probability</p><div id="c-collapse"></div></div>
+    </div>
+    <details class="tbl"><summary>Show the numbers</summary><div id="t-beta"></div></details>
+  </div>
+
+  <h3>4 · Steering needs few heads, blocking needs many</h3>
+  <p>With the top-k heads of each ranking, two to five heads already steer above every random group, and five give half of the effect at 100. Knockout stays near zero up to about 10 heads and needs about 60–100. One head (layer 18, head 14) explains a dip at 50 heads in all four question-word rankings: adding it halves knockout. On Gemma-4, four heads already block.</p>
+  <div class="card" style="margin-left:-20px;margin-right:-20px">
+    <div class="legend" id="leg-k"></div>
+    <div class="charts2">
+      <div><h4>Steering (RSC) vs number of heads</h4><p class="sub">Mean of four groups per reading place</p><div id="c-k-rsc"></div></div>
+      <div><h4>Knockout (RKC) vs number of heads</h4><p class="sub">Dashed: layer-matched random groups</p><div id="c-k-rkc"></div></div>
+    </div>
+    <details class="tbl"><summary>Show the numbers</summary><div id="t-k"></div></details>
+  </div>
+
+  <h3>5 · A claim that a model "needs" some heads must name the test</h3>
+  <p>Knockout says the last-token heads do not matter. But when we swap their outputs with those of a run where the cell is grayed, two of them carry the cell's content — and on Gemma-4 all four do (66–95% of the image effect). Mean and resample ablation of their outputs agree. These heads take the cell's content from elsewhere when their attention to it is cut. Knockout applied only while the heads read the question gives 89–94% of the full effect; applied only at the last row it gives nothing.</p>
+</section>
+
+<section class="wrap" id="beyond">
+  <h2>Beyond the grid</h2>
+  <h3>Seven benchmarks</h3>
+  <p>We put one image of a benchmark question into a grid cell and asked the question about that cell. The question-word and answer groups block and steer on every benchmark, on both models, and beat all of their random groups; the last-token groups block a few counting and spatial questions only.</p>
+  <div class="card" style="margin-left:-20px;margin-right:-20px">
+    <h4>Knockout (RKC) by benchmark and reading place</h4><p class="sub">Mean over the four groups of each reading place; darker = stronger blocking</p>
+    <div id="t-bench" style="overflow-x:auto"></div>
+  </div>
+
+  <h3>Four more models</h3>
+  <p>The order of the reading places for knockout holds on Gemma-4, LLaVA-1.5 and the hybrid Qwen3.5-9B, with model-specific sizes. Steering at β = 3 is weak on LLaVA-1.5.</p>
+  <div class="card" style="margin-left:-20px;margin-right:-20px">
+    <div class="legend" id="leg-models"></div>
+    <div class="charts2">
+      <div><h4>Knockout (RKC)</h4><p class="sub">Mean per reading place</p><div id="c-models-rkc"></div></div>
+      <div><h4>Steering (RSC, β = 3)</h4><p class="sub">Mean per reading place</p><div id="c-models-rsc"></div></div>
+    </div>
+  </div>
+
+  <h3>A model with linear-attention layers</h3>
+  <p>Qwen3.5-9B has 8 softmax-attention layers and 24 linear (Gated DeltaNet) layers with no attention matrix. We decomposed each DeltaNet head's output exactly into the contributions of earlier tokens, scored all 896 heads, and edited DeltaNet heads through their write gate. Many DeltaNet heads look at the image and enter the top groups — but they do not carry it to the answer: the image reaches the answer through the softmax layers.</p>
+  <div class="card" style="margin-left:-20px;margin-right:-20px">
+    <h4>Qwen3.5-9B: which heads do the work?</h4><p class="sub">Question-word groups (comics / COCO, referring question); 100 grids</p>
+    <div id="c-hybrid"></div>
+  </div>
+
+  <h3>Free-form captions and language tasks</h3>
+  <p>On 400 COCO photos, hiding one object box from 100 heads removes the object from 5–16% of Qwen3-VL captions (control box: 2–3%) and from 30–48% on Gemma-4, without adding objects that are not there. Without an image the edits do nothing at all (bit-identical outputs). With a photo, the recommended edits leave MMLU and HotpotQA within about one point; zeroing the heads' outputs entirely does hurt language — so these heads are not purely "visual", and the edits should act only on attention to the image.</p>
+  <div class="card" style="margin-left:-20px;margin-right:-20px">
+    <h4>Language side effects (change in points vs no edit)</h4><p class="sub">Range over the 12 found groups · mean of layer-matched random groups</p>
+    <div id="t-lang" style="overflow-x:auto"></div>
+  </div>
+</section>
+
+<section class="wrap" id="recipe">
+  <h2>A recipe for finding and checking heads</h2>
+  <ol class="recipe">
+    <li><b>Read the attention at the question words or at the answer</b>, not at the last token, when the heads should steer or block a region. Report the reading place, the question type and the images.</li>
+    <li><b>Test on items whose answer needs the region</b>, and apply every edit both to that region and to another one, so that general harm cancels.</li>
+    <li><b>Compare with many random groups from the same layers</b>, not one — a single random group can land anywhere in a wide spread, and unmatched random heads can flip a steering claim.</li>
+    <li><b>Steer gently, or turn down the other regions</b> instead of boosting the target; a strong boost cuts the heads off from the question.</li>
+    <li><b>Use enough heads for the job</b>: a handful to steer, 60–100 to block (fewer on some models).</li>
+    <li><b>Name the test</b> behind any claim that the model needs some heads, since knockout and output swaps can disagree; fix the analysis before scoring held-out items.</li>
+  </ol>
+</section>
+
+<section class="wrap" id="limits">
+  <h2>Limits of this study</h2>
+  <p>The grid cells hold one nameable object each; on captions all effects are smaller. Steering at β = 3 transfers weakly to LLaVA-1.5. Our edits act on softmax attention, and on the hybrid model only its softmax layers matter for the image. The heads that read the image also matter for text without an image, so we do not call them purely visual. The strength sweep and the tests of the steering edits use 10 random groups, so they give ranks but no multiple-comparison correction; knockout on the main table uses 500.</p>
+  <div class="note">Numbers on this page are from the accompanying study (Qwen3-VL-8B main table: 199 leak-screened 2×2 ImageNet grids, top-100 heads, 250–500 layer-matched random groups; other models and datasets as stated). Hover any chart for exact values, or open "Show the numbers".</div>
+</section>
+</main>
+
+<footer><div class="wrap">Heads That Steer or Block · project page. Paper and code links will be added here.</div></footer>
+
+<script>
+const DATA = {"main":[{"group":"cm-ord-last","place":"last token","rkc":0.0068,"rkc_rand_max":0.0051,"rsc":0.311,"rsc_rand":-0.114},{"group":"cm-ord-out","place":"answer","rkc":0.3023,"rkc_rand_max":0.0066,"rsc":0.748,"rsc_rand":-0.122},{"group":"cm-ord-qsp","place":"question words","rkc":0.2144,"rkc_rand_max":0.013,"rsc":0.498,"rsc_rand":0.052},{"group":"cm-ref-last","place":"last token","rkc":0.0198,"rkc_rand_max":0.0363,"rsc":0.068,"rsc_rand":0.042},{"group":"cm-ref-out","place":"answer","rkc":0.2566,"rkc_rand_max":0.01,"rsc":0.595,"rsc_rand":0.087},{"group":"cm-ref-qsp","place":"question words","rkc":0.4749,"rkc_rand_max":0.0126,"rsc":0.879,"rsc_rand":-0.158},{"group":"co-ord-last","place":"last token","rkc":0.0005,"rkc_rand_max":0.0004,"rsc":0.017,"rsc_rand":0.033},{"group":"co-ord-out","place":"answer","rkc":0.3692,"rkc_rand_max":0.0122,"rsc":0.78,"rsc_rand":-0.126},{"group":"co-ord-qsp","place":"question words","rkc":0.2727,"rkc_rand_max":0.0124,"rsc":0.647,"rsc_rand":-0.067},{"group":"co-ref-last","place":"last token","rkc":0.0245,"rkc_rand_max":0.0135,"rsc":0.109,"rsc_rand":0.064},{"group":"co-ref-out","place":"answer","rkc":0.1784,"rkc_rand_max":0.0083,"rsc":0.507,"rsc_rand":0.15},{"group":"co-ref-qsp","place":"question words","rkc":0.2746,"rkc_rand_max":0.0102,"rsc":0.733,"rsc_rand":0.084}],"beta":[{"beta":1.0,"place":"answer","S":0.2221,"rand_mean":0.0006,"rand_max":0.0406,"collapse":0.0},{"beta":1.0,"place":"last token","S":0.0743,"rand_mean":-0.0022,"rand_max":0.0485,"collapse":0.0},{"beta":1.0,"place":"question words","S":0.227,"rand_mean":-0.0023,"rand_max":0.0629,"collapse":0.0},{"beta":3.0,"place":"answer","S":0.6705,"rand_mean":0.0006,"rand_max":0.1673,"collapse":0.0},{"beta":3.0,"place":"last token","S":0.1254,"rand_mean":0.008,"rand_max":0.1713,"collapse":0.0},{"beta":3.0,"place":"question words","S":0.7019,"rand_mean":-0.0174,"rand_max":0.2283,"collapse":0.0},{"beta":10.0,"place":"answer","S":0.1828,"rand_mean":0.0652,"rand_max":0.485,"collapse":0.2415},{"beta":10.0,"place":"last token","S":-0.0055,"rand_mean":0.1016,"rand_max":0.5407,"collapse":0.162},{"beta":10.0,"place":"question words","S":0.3107,"rand_mean":-0.0009,"rand_max":0.2945,"collapse":0.2745},{"beta":100.0,"place":"answer","S":0.1566,"rand_mean":0.0616,"rand_max":0.4455,"collapse":0.3197},{"beta":100.0,"place":"last token","S":0.0255,"rand_mean":0.1024,"rand_max":0.5093,"collapse":0.217},{"beta":100.0,"place":"question words","S":0.2354,"rand_mean":-0.002,"rand_max":0.2599,"collapse":0.3351},{"beta":10000.0,"place":"answer","S":0.0681,"rand_mean":0.0699,"rand_max":0.5199,"collapse":0.1139},{"beta":10000.0,"place":"last token","S":-0.0132,"rand_mean":0.1597,"rand_max":0.5546,"collapse":0.1213},{"beta":10000.0,"place":"question words","S":0.1712,"rand_mean":-0.0103,"rand_max":0.2554,"collapse":0.142}],"k":[{"score":"RKC","k":1,"place":"answer","S":0.0001,"rand":0.0},{"score":"RKC","k":1,"place":"last token","S":-0.0,"rand":0.0},{"score":"RKC","k":1,"place":"question words","S":0.0001,"rand":-0.0},{"score":"RKC","k":2,"place":"answer","S":0.0002,"rand":-0.0},{"score":"RKC","k":2,"place":"last token","S":0.0,"rand":-0.0},{"score":"RKC","k":2,"place":"question words","S":0.0002,"rand":-0.0},{"score":"RKC","k":3,"place":"answer","S":0.0002,"rand":0.0},{"score":"RKC","k":3,"place":"last token","S":0.0001,"rand":-0.0},{"score":"RKC","k":3,"place":"question words","S":0.0006,"rand":0.0},{"score":"RKC","k":4,"place":"answer","S":0.0002,"rand":0.0},{"score":"RKC","k":4,"place":"last token","S":0.0001,"rand":0.0},{"score":"RKC","k":4,"place":"question words","S":0.001,"rand":0.0001},{"score":"RKC","k":5,"place":"answer","S":0.0009,"rand":0.0},{"score":"RKC","k":5,"place":"last token","S":0.0001,"rand":-0.0},{"score":"RKC","k":5,"place":"question words","S":0.0018,"rand":0.0002},{"score":"RKC","k":6,"place":"answer","S":0.0031,"rand":0.0},{"score":"RKC","k":6,"place":"last token","S":0.0001,"rand":-0.0},{"score":"RKC","k":6,"place":"question words","S":0.0028,"rand":0.0001},{"score":"RKC","k":8,"place":"answer","S":0.005,"rand":0.0},{"score":"RKC","k":8,"place":"last token","S":0.0001,"rand":-0.0},{"score":"RKC","k":8,"place":"question words","S":0.0165,"rand":0.0001},{"score":"RKC","k":10,"place":"answer","S":0.0054,"rand":0.0},{"score":"RKC","k":10,"place":"last token","S":0.0002,"rand":-0.0},{"score":"RKC","k":10,"place":"question words","S":0.0195,"rand":0.0001},{"score":"RKC","k":13,"place":"answer","S":0.0098,"rand":0.0001},{"score":"RKC","k":13,"place":"last token","S":0.0002,"rand":-0.0},{"score":"RKC","k":13,"place":"question words","S":0.0362,"rand":0.0004},{"score":"RKC","k":16,"place":"answer","S":0.0104,"rand":0.0},{"score":"RKC","k":16,"place":"last token","S":0.0002,"rand":0.0},{"score":"RKC","k":16,"place":"question words","S":0.0409,"rand":0.0004},{"score":"RKC","k":20,"place":"answer","S":0.0135,"rand":0.0002},{"score":"RKC","k":20,"place":"last token","S":0.0002,"rand":0.0},{"score":"RKC","k":20,"place":"question words","S":0.085,"rand":0.0004},{"score":"RKC","k":25,"place":"answer","S":0.0227,"rand":0.0001},{"score":"RKC","k":25,"place":"last token","S":0.0002,"rand":-0.0},{"score":"RKC","k":25,"place":"question words","S":0.1079,"rand":0.0002},{"score":"RKC","k":32,"place":"answer","S":0.0368,"rand":0.0003},{"score":"RKC","k":32,"place":"last token","S":0.0001,"rand":0.0},{"score":"RKC","k":32,"place":"question words","S":0.1261,"rand":0.0008},{"score":"RKC","k":40,"place":"answer","S":0.0599,"rand":0.0004},{"score":"RKC","k":40,"place":"last token","S":0.0002,"rand":0.0001},{"score":"RKC","k":40,"place":"question words","S":0.1383,"rand":0.001},{"score":"RKC","k":50,"place":"answer","S":0.0909,"rand":0.0004},{"score":"RKC","k":50,"place":"last token","S":0.0002,"rand":0.0001},{"score":"RKC","k":50,"place":"question words","S":0.0645,"rand":0.0012},{"score":"RKC","k":63,"place":"answer","S":0.1649,"rand":0.0003},{"score":"RKC","k":63,"place":"last token","S":0.0024,"rand":0.0001},{"score":"RKC","k":63,"place":"question words","S":0.1554,"rand":0.0013},{"score":"RKC","k":80,"place":"answer","S":0.2331,"rand":0.0011},{"score":"RKC","k":80,"place":"last token","S":0.0055,"rand":0.0005},{"score":"RKC","k":80,"place":"question words","S":0.2583,"rand":0.0009},{"score":"RKC","k":100,"place":"answer","S":0.2483,"rand":0.0012},{"score":"RKC","k":100,"place":"last token","S":0.0049,"rand":0.0005},{"score":"RKC","k":100,"place":"question words","S":0.2944,"rand":0.0015},{"score":"RSC","k":1,"place":"answer","S":0.0496,"rand":0.0078},{"score":"RSC","k":1,"place":"last token","S":0.0376,"rand":0.0013},{"score":"RSC","k":1,"place":"question words","S":0.0904,"rand":-0.0008},{"score":"RSC","k":2,"place":"answer","S":0.1876,"rand":-0.0026},{"score":"RSC","k":2,"place":"last token","S":0.0366,"rand":-0.0035},{"score":"RSC","k":2,"place":"question words","S":0.1667,"rand":-0.0097},{"score":"RSC","k":3,"place":"answer","S":0.2346,"rand":-0.0172},{"score":"RSC","k":3,"place":"last token","S":0.0426,"rand":-0.0023},{"score":"RSC","k":3,"place":"question words","S":0.2662,"rand":-0.0165},{"score":"RSC","k":4,"place":"answer","S":0.2508,"rand":0.0121},{"score":"RSC","k":4,"place":"last token","S":0.0652,"rand":-0.0067},{"score":"RSC","k":4,"place":"question words","S":0.3149,"rand":0.0122},{"score":"RSC","k":5,"place":"answer","S":0.3307,"rand":0.0066},{"score":"RSC","k":5,"place":"last token","S":0.0831,"rand":-0.0068},{"score":"RSC","k":5,"place":"question words","S":0.3415,"rand":0.0024},{"score":"RSC","k":6,"place":"answer","S":0.3984,"rand":-0.0152},{"score":"RSC","k":6,"place":"last token","S":0.052,"rand":-0.0027},{"score":"RSC","k":6,"place":"question words","S":0.3818,"rand":0.0123},{"score":"RSC","k":8,"place":"answer","S":0.4602,"rand":-0.0137},{"score":"RSC","k":8,"place":"last token","S":0.0326,"rand":0.0032},{"score":"RSC","k":8,"place":"question words","S":0.4423,"rand":-0.0225},{"score":"RSC","k":10,"place":"answer","S":0.4623,"rand":-0.0015},{"score":"RSC","k":10,"place":"last token","S":0.0466,"rand":0.0023},{"score":"RSC","k":10,"place":"question words","S":0.4164,"rand":-0.009},{"score":"RSC","k":13,"place":"answer","S":0.4252,"rand":-0.0048},{"score":"RSC","k":13,"place":"last token","S":0.1407,"rand":-0.0142},{"score":"RSC","k":13,"place":"question words","S":0.4347,"rand":-0.0154},{"score":"RSC","k":16,"place":"answer","S":0.4412,"rand":-0.0192},{"score":"RSC","k":16,"place":"last token","S":0.2037,"rand":0.0062},{"score":"RSC","k":16,"place":"question words","S":0.4844,"rand":0.0137},{"score":"RSC","k":20,"place":"answer","S":0.4269,"rand":-0.0478},{"score":"RSC","k":20,"place":"last token","S":0.1756,"rand":-0.0083},{"score":"RSC","k":20,"place":"question words","S":0.4896,"rand":0.0097},{"score":"RSC","k":25,"place":"answer","S":0.4479,"rand":-0.0062},{"score":"RSC","k":25,"place":"last token","S":0.1812,"rand":-0.0097},{"score":"RSC","k":25,"place":"question words","S":0.544,"rand":0.0044},{"score":"RSC","k":32,"place":"answer","S":0.4683,"rand":-0.0322},{"score":"RSC","k":32,"place":"last token","S":0.156,"rand":-0.0097},{"score":"RSC","k":32,"place":"question words","S":0.5442,"rand":-0.0046},{"score":"RSC","k":40,"place":"answer","S":0.5204,"rand":-0.0013},{"score":"RSC","k":40,"place":"last token","S":0.1107,"rand":-0.0258},{"score":"RSC","k":40,"place":"question words","S":0.5811,"rand":-0.0143},{"score":"RSC","k":50,"place":"answer","S":0.4979,"rand":-0.0193},{"score":"RSC","k":50,"place":"last token","S":0.1628,"rand":-0.0123},{"score":"RSC","k":50,"place":"question words","S":0.4832,"rand":0.0011},{"score":"RSC","k":63,"place":"answer","S":0.5891,"rand":-0.0376},{"score":"RSC","k":63,"place":"last token","S":0.1762,"rand":-0.0089},{"score":"RSC","k":63,"place":"question words","S":0.604,"rand":0.032},{"score":"RSC","k":80,"place":"answer","S":0.6237,"rand":-0.0726},{"score":"RSC","k":80,"place":"last token","S":0.1599,"rand":0.0099},{"score":"RSC","k":80,"place":"question words","S":0.666,"rand":-0.0103},{"score":"RSC","k":100,"place":"answer","S":0.6477,"rand":-0.0008},{"score":"RSC","k":100,"place":"last token","S":0.1168,"rand":0.0028},{"score":"RSC","k":100,"place":"question words","S":0.682,"rand":-0.0117}],"bench":[{"model":"Qwen3-VL-8B","bench":"CountBenchQA","place":"last token","rkc":0.167,"rsc":0.013},{"model":"Qwen3-VL-8B","bench":"CountBenchQA","place":"answer","rkc":0.792,"rsc":0.611},{"model":"Qwen3-VL-8B","bench":"CountBenchQA","place":"question words","rkc":0.806,"rsc":0.535},{"model":"Qwen3-VL-8B","bench":"CV-Bench","place":"last token","rkc":0.052,"rsc":0.047},{"model":"Qwen3-VL-8B","bench":"CV-Bench","place":"answer","rkc":0.56,"rsc":0.46},{"model":"Qwen3-VL-8B","bench":"CV-Bench","place":"question words","rkc":0.573,"rsc":0.426},{"model":"Qwen3-VL-8B","bench":"ImageNet","place":"last token","rkc":0.002,"rsc":0.072},{"model":"Qwen3-VL-8B","bench":"ImageNet","place":"answer","rkc":0.255,"rsc":0.564},{"model":"Qwen3-VL-8B","bench":"ImageNet","place":"question words","rkc":0.298,"rsc":0.582},{"model":"Qwen3-VL-8B","bench":"MathVista","place":"last token","rkc":0.013,"rsc":0.067},{"model":"Qwen3-VL-8B","bench":"MathVista","place":"answer","rkc":0.363,"rsc":0.413},{"model":"Qwen3-VL-8B","bench":"MathVista","place":"question words","rkc":0.379,"rsc":0.389},{"model":"Qwen3-VL-8B","bench":"MMStar","place":"last token","rkc":0.097,"rsc":0.051},{"model":"Qwen3-VL-8B","bench":"MMStar","place":"answer","rkc":0.488,"rsc":0.524},{"model":"Qwen3-VL-8B","bench":"MMStar","place":"question words","rkc":0.507,"rsc":0.512},{"model":"Qwen3-VL-8B","bench":"Spatial457","place":"last token","rkc":0.119,"rsc":0.107},{"model":"Qwen3-VL-8B","bench":"Spatial457","place":"answer","rkc":0.622,"rsc":0.622},{"model":"Qwen3-VL-8B","bench":"Spatial457","place":"question words","rkc":0.604,"rsc":0.613},{"model":"Qwen3-VL-8B","bench":"VAW","place":"last token","rkc":0.018,"rsc":0.089},{"model":"Qwen3-VL-8B","bench":"VAW","place":"answer","rkc":0.366,"rsc":0.669},{"model":"Qwen3-VL-8B","bench":"VAW","place":"question words","rkc":0.434,"rsc":0.664},{"model":"Gemma-4-E4B","bench":"CountBenchQA","place":"last token","rkc":0.054,"rsc":-0.008},{"model":"Gemma-4-E4B","bench":"CountBenchQA","place":"answer","rkc":0.999,"rsc":0.806},{"model":"Gemma-4-E4B","bench":"CountBenchQA","place":"question words","rkc":0.969,"rsc":0.793},{"model":"Gemma-4-E4B","bench":"CV-Bench","place":"last token","rkc":0.017,"rsc":-0.044},{"model":"Gemma-4-E4B","bench":"CV-Bench","place":"answer","rkc":0.852,"rsc":0.473},{"model":"Gemma-4-E4B","bench":"CV-Bench","place":"question words","rkc":0.773,"rsc":0.649},{"model":"Gemma-4-E4B","bench":"ImageNet","place":"last token","rkc":0.0,"rsc":-0.006},{"model":"Gemma-4-E4B","bench":"ImageNet","place":"answer","rkc":0.78,"rsc":0.709},{"model":"Gemma-4-E4B","bench":"ImageNet","place":"question words","rkc":0.55,"rsc":0.815},{"model":"Gemma-4-E4B","bench":"MathVista","place":"last token","rkc":0.007,"rsc":0.049},{"model":"Gemma-4-E4B","bench":"MathVista","place":"answer","rkc":0.612,"rsc":0.455},{"model":"Gemma-4-E4B","bench":"MathVista","place":"question words","rkc":0.546,"rsc":0.381},{"model":"Gemma-4-E4B","bench":"MMStar","place":"last token","rkc":0.022,"rsc":0.01},{"model":"Gemma-4-E4B","bench":"MMStar","place":"answer","rkc":0.701,"rsc":0.594},{"model":"Gemma-4-E4B","bench":"MMStar","place":"question words","rkc":0.6,"rsc":0.665},{"model":"Gemma-4-E4B","bench":"Spatial457","place":"last token","rkc":-0.012,"rsc":-0.043},{"model":"Gemma-4-E4B","bench":"Spatial457","place":"answer","rkc":0.914,"rsc":0.2},{"model":"Gemma-4-E4B","bench":"Spatial457","place":"question words","rkc":0.839,"rsc":0.36},{"model":"Gemma-4-E4B","bench":"VAW","place":"last token","rkc":0.011,"rsc":0.021},{"model":"Gemma-4-E4B","bench":"VAW","place":"answer","rkc":0.778,"rsc":0.727},{"model":"Gemma-4-E4B","bench":"VAW","place":"question words","rkc":0.727,"rsc":0.82}],"models":[{"model":"Qwen3-VL-8B","place":"answer","rkc":0.277,"rsc":0.658},{"model":"Qwen3-VL-8B","place":"last token","rkc":0.013,"rsc":0.126},{"model":"Qwen3-VL-8B","place":"question words","rkc":0.309,"rsc":0.689},{"model":"Gemma-4-E4B","place":"last token","rkc":0.0,"rsc":-0.006},{"model":"Gemma-4-E4B","place":"answer","rkc":0.78,"rsc":0.709},{"model":"Gemma-4-E4B","place":"question words","rkc":0.55,"rsc":0.815},{"model":"LLaVA-1.5-7B","place":"last token","rkc":0.0,"rsc":-0.022},{"model":"LLaVA-1.5-7B","place":"answer","rkc":0.048,"rsc":0.079},{"model":"LLaVA-1.5-7B","place":"question words","rkc":0.1,"rsc":-0.012},{"model":"Qwen3.5-9B (hybrid)","place":"last token","rkc":0.012,"rsc":0.103},{"model":"Qwen3.5-9B (hybrid)","place":"question words","rkc":0.504,"rsc":0.674}],"hybrid":[{"group":"hybrid","setting":"cm-ref-qsp","k":78,"rkc":0.602,"rsc":0.72,"rkc_rand":0.005},{"group":"delta","setting":"cm-ref-qsp","k":78,"rkc":0.008,"rsc":0.063,"rkc_rand":0.001},{"group":"full","setting":"cm-ref-qsp","k":11,"rkc":0.402,"rsc":0.461,"rkc_rand":0.018},{"group":"hybrid","setting":"co-ref-qsp","k":78,"rkc":0.64,"rsc":0.744,"rkc_rand":0.006},{"group":"delta","setting":"co-ref-qsp","k":78,"rkc":0.008,"rsc":0.049,"rkc_rand":0.001},{"group":"full","setting":"co-ref-qsp","k":11,"rkc":0.379,"rsc":0.512,"rkc_rand":0.019}],"language":[{"edit":"Knockout (photo shown)","bench":"HotpotQA","min":-0.4,"max":0.4,"rand":0.1},{"edit":"Knockout (photo shown)","bench":"MMLU","min":-0.3,"max":0.5,"rand":0.0},{"edit":"Steering, strong (photo shown)","bench":"HotpotQA","min":-54.2,"max":-35.6,"rand":-34.0},{"edit":"Steering, strong (photo shown)","bench":"MMLU","min":-48.5,"max":-18.2,"rand":-22.3},{"edit":"Steering, gentle (photo shown)","bench":"HotpotQA","min":-0.4,"max":0.4,"rand":-0.1},{"edit":"Steering, gentle (photo shown)","bench":"MMLU","min":-1.1,"max":0.2,"rand":0.0},{"edit":"Turn-down edit (photo shown)","bench":"HotpotQA","min":-0.2,"max":0.8,"rand":-0.0},{"edit":"Turn-down edit (photo shown)","bench":"MMLU","min":-0.3,"max":0.8,"rand":0.1},{"edit":"Zero the heads (no photo)","bench":"HotpotQA","min":-52.2,"max":-18.8,"rand":-9.5},{"edit":"Zero the heads (no photo)","bench":"MMLU","min":-24.8,"max":-5.5,"rand":-5.8}]};
+const PLACES = ["question words", "answer", "last token"];
+const COL = { "question words": "var(--series-1)", "answer": "var(--series-2)", "last token": "var(--series-3)" };
+const NS = "http://www.w3.org/2000/svg";
+const tip = document.getElementById("tip");
+function el(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; }
+function showTip(ev, html) { tip.innerHTML = html; tip.style.opacity = 1; const x = Math.min(ev.clientX + 14, window.innerWidth - tip.offsetWidth - 8); tip.style.left = x + "px"; tip.style.top = (ev.clientY + 14) + "px"; }
+function hideTip() { tip.style.opacity = 0; }
+function hover(node, html) { node.addEventListener("mousemove", e => showTip(e, html)); node.addEventListener("mouseleave", hideTip); node.addEventListener("touchstart", e => showTip(e.touches[0], html), { passive: true }); }
+const f2 = v => (Math.abs(v) < 0.005 && v !== 0 ? v.toFixed(3) : v.toFixed(2));
+function legend(id, items) { const L = document.getElementById(id); L.innerHTML = items.map(([name, color, kind]) => `<span><i class="sw ${kind || ""}" style="background:${kind === "dash" ? "transparent" : color}"></i>${name}</span>`).join(""); }
+function placeLegend(id, extra) { legend(id, PLACES.map(p => [p, COL[p]]).concat(extra || [])); }
+
+function width(id) { const h = document.getElementById(id); const w = h.getBoundingClientRect().width || h.parentElement.getBoundingClientRect().width; return Math.max(280, Math.min(w, window.innerWidth - 32)); }
+
+// horizontal bars with a reference tick
+function barH(id, rows, opt) {
+  const host = document.getElementById(id); host.innerHTML = "";
+  const W = width(id), rowH = 22, padL = opt.padL || 92, padR = 34, padT = 6, padB = 26, H = padT + padB + rows.length * rowH;
+  const svg = el("svg", { width: "100%", viewBox: `0 0 ${W} ${H}`, style: "display:block;height:auto;max-width:100%", role: "img", "aria-label": opt.aria }, host);
+  const x0 = opt.min, x1 = opt.max, sx = v => padL + (v - x0) / (x1 - x0) * (W - padL - padR);
+  for (const t of opt.ticks) { el("line", { x1: sx(t), x2: sx(t), y1: padT, y2: H - padB, stroke: "var(--grid)" }, svg); el("text", { x: sx(t), y: H - 8, "text-anchor": "middle" }, svg).textContent = t; }
+  el("line", { x1: sx(0), x2: sx(0), y1: padT, y2: H - padB, stroke: "var(--text-tertiary)", "stroke-width": 1 }, svg);
+  rows.forEach((r, i) => {
+    const y = padT + i * rowH + 4, h = rowH - 8, a = sx(Math.min(0, r.v)), b = sx(Math.max(0, r.v));
+    el("text", { x: padL - 8, y: y + h - 2, "text-anchor": "end", class: "lab" }, svg).textContent = r.label;
+    el("rect", { x: a, y, width: Math.max(1.5, b - a), height: h, rx: 3, fill: r.color }, svg);
+    if (r.ref !== undefined) el("line", { x1: sx(r.ref), x2: sx(r.ref), y1: y - 2, y2: y + h + 2, stroke: "var(--text-primary)", "stroke-width": 2 }, svg);
+    if (opt.valueLabels) el("text", { x: sx(Math.max(0, r.v)) + 5, y: y + h - 2 }, svg).textContent = f2(r.v);
+    hover(el("rect", { x: 0, y: y - 4, width: W, height: rowH, class: "hit" }, svg), r.tip);
+  });
+}
+
+// line chart, x categorical or log
+function lines(id, series, opt) {
+  const host = document.getElementById(id); host.innerHTML = "";
+  const W = width(id), H = 250, padL = 40, padR = 16, padT = 10, padB = 30;
+  const svg = el("svg", { width: "100%", viewBox: `0 0 ${W} ${H}`, style: "display:block;height:auto;max-width:100%", role: "img", "aria-label": opt.aria }, host);
+  const xs = opt.xs, sx = v => padL + (opt.log ? (Math.log(v) - Math.log(xs[0])) / (Math.log(xs[xs.length - 1]) - Math.log(xs[0])) : xs.indexOf(v) / (xs.length - 1)) * (W - padL - padR);
+  const sy = v => padT + (1 - (v - opt.min) / (opt.max - opt.min)) * (H - padT - padB);
+  for (const t of opt.yticks) { el("line", { x1: padL, x2: W - padR, y1: sy(t), y2: sy(t), stroke: t === 0 ? "var(--text-tertiary)" : "var(--grid)" }, svg); el("text", { x: padL - 6, y: sy(t) + 4, "text-anchor": "end" }, svg).textContent = opt.pct ? Math.round(t * 100) + "%" : t; }
+  for (const t of opt.xticks) el("text", { x: sx(t), y: H - 9, "text-anchor": "middle" }, svg).textContent = opt.xlabel ? opt.xlabel(t) : t;
+  for (const s of series) {
+    const pts = s.pts.filter(p => p[1] !== null);
+    el("path", { d: pts.map((p, i) => (i ? "L" : "M") + sx(p[0]).toFixed(1) + "," + sy(p[1]).toFixed(1)).join(" "), fill: "none", stroke: s.color, "stroke-width": 2, "stroke-dasharray": s.dash ? "5 4" : "none", "stroke-linejoin": "round" }, svg);
+    if (!s.dash) for (const p of pts) el("circle", { cx: sx(p[0]), cy: sy(p[1]), r: 4, fill: s.color, stroke: "var(--surface-1)", "stroke-width": 2 }, svg);
+  }
+  const xsAll = xs; const band = (W - padL - padR) / (xsAll.length - 1 || 1);
+  xsAll.forEach(x => {
+    const vals = series.map(s => { const p = s.pts.find(q => q[0] === x); return p && p[1] !== null ? `${s.name}: <b>${opt.pct ? Math.round(p[1] * 100) + "%" : f2(p[1])}</b>` : null; }).filter(Boolean);
+    const cx = sx(x), w = opt.log ? 24 : band;
+    const r = el("rect", { x: cx - w / 2, y: padT, width: w, height: H - padT - padB, class: "hit" }, svg);
+    const guide = el("line", { x1: cx, x2: cx, y1: padT, y2: H - padB, stroke: "var(--text-tertiary)", "stroke-width": 1, opacity: 0 }, svg);
+    r.addEventListener("mouseenter", () => guide.setAttribute("opacity", .6)); r.addEventListener("mouseleave", () => guide.setAttribute("opacity", 0));
+    hover(r, `<b>${opt.xname} = ${opt.xlabel ? opt.xlabel(x) : x}</b><br>${vals.join("<br>")}`);
+  });
+}
+
+function table(id, head, rows) { document.getElementById(id).innerHTML = `<table><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`; }
+
+function render() {
+  // main
+  placeLegend("leg-main", [["random groups", "var(--text-primary)"]]);
+  const m = [...DATA.main].sort((a, b) => b.rkc - a.rkc);
+  barH("c-main-rkc", m.map(r => ({ label: r.group, v: r.rkc, ref: r.rkc_rand_max, color: COL[r.place], tip: `<b>${r.group}</b> (${r.place})<br>RKC <b>${f2(r.rkc)}</b><br>best of 500 random: ${f2(r.rkc_rand_max)}` })), { min: 0, max: 0.5, ticks: [0, 0.25, 0.5], aria: "Knockout scores of the 12 head groups", valueLabels: true });
+  const ms = [...DATA.main].sort((a, b) => b.rsc - a.rsc);
+  barH("c-main-rsc", ms.map(r => ({ label: r.group, v: r.rsc, ref: r.rsc_rand, color: COL[r.place], tip: `<b>${r.group}</b> (${r.place})<br>RSC <b>${f2(r.rsc)}</b><br>random mean: ${f2(r.rsc_rand)}` })), { min: -0.2, max: 1, ticks: [0, 0.5, 1], aria: "Steering scores of the 12 head groups", valueLabels: true });
+  table("t-main", ["Group", "Reading place", "RKC", "best random RKC (500)", "RSC", "random RSC (mean)"], m.map(r => [r.group, r.place, f2(r.rkc), f2(r.rkc_rand_max), f2(r.rsc), f2(r.rsc_rand)]));
+  // beta
+  placeLegend("leg-beta", [["random groups", "var(--rand)", "dash"]]);
+  const betas = [1, 3, 10, 100, 10000], bl = b => b === 10000 ? "10⁴" : b;
+  const bs = PLACES.map(p => ({ name: p, color: COL[p], pts: betas.map(b => { const r = DATA.beta.find(x => x.beta === b && x.place === p); return [b, r ? r.S : null]; }) }));
+  bs.push({ name: "random", color: "var(--rand)", dash: true, pts: betas.map(b => { const rr = DATA.beta.filter(x => x.beta === b); return [b, rr.reduce((s, x) => s + x.rand_mean, 0) / rr.length]; }) });
+  lines("c-beta", bs, { xs: betas, xticks: betas, xlabel: bl, xname: "β", min: -0.3, max: 1, yticks: [0, 0.5, 1], aria: "Steering score by push strength" });
+  lines("c-collapse", PLACES.map(p => ({ name: p, color: COL[p], pts: betas.map(b => { const r = DATA.beta.find(x => x.beta === b && x.place === p); return [b, r ? r.collapse : null]; }) })), { xs: betas, xticks: betas, xlabel: bl, xname: "β", min: 0, max: 0.5, yticks: [0, 0.25, 0.5], pct: true, aria: "Broken answers by push strength" });
+  table("t-beta", ["β", "Reading place", "RSC", "random mean", "best random", "broken answers"], DATA.beta.map(r => [bl(r.beta), r.place, f2(r.S), f2(r.rand_mean), f2(r.rand_max), Math.round(r.collapse * 100) + "%"]));
+  // k
+  placeLegend("leg-k", [["random groups", "var(--rand)", "dash"]]);
+  const ks = [...new Set(DATA.k.map(r => r.k))].sort((a, b) => a - b);
+  for (const [score, id, mx] of [["RSC", "c-k-rsc", 0.9], ["RKC", "c-k-rkc", 0.5]]) {
+    const ser = PLACES.map(p => ({ name: p, color: COL[p], pts: ks.map(k => { const r = DATA.k.find(x => x.score === score && x.k === k && x.place === p); return [k, r ? r.S : null]; }) }));
+    ser.push({ name: "random", color: "var(--rand)", dash: true, pts: ks.map(k => { const rr = DATA.k.filter(x => x.score === score && x.k === k); return [k, rr.reduce((s, x) => s + x.rand, 0) / rr.length]; }) });
+    lines(id, ser, { xs: ks, log: true, xticks: [1, 3, 10, 30, 100], xname: "heads", min: score === "RSC" ? -0.2 : -0.02, max: mx, yticks: score === "RSC" ? [0, 0.4, 0.8] : [0, 0.2, 0.4], aria: score + " by number of heads" });
+  }
+  table("t-k", ["Score", "heads", "Reading place", "found group", "random"], DATA.k.map(r => [r.score, r.k, r.place, f2(r.S), f2(r.rand)]));
+  // bench heat
+  const benches = ["ImageNet", "VAW", "CountBenchQA", "CV-Bench", "MathVista", "MMStar", "Spatial457"], models = ["Qwen3-VL-8B", "Gemma-4-E4B"];
+  const seq = v => `var(--seq-${Math.max(0, Math.min(7, Math.round(v / 0.14)))})`;
+  let h = `<table class="heat"><thead><tr><th></th>${models.map(m => `<th colspan="3" style="text-align:center">${m}</th>`).join("")}</tr><tr><th>Benchmark</th>${models.map(() => PLACES.map(p => `<th style="text-align:center">${p}</th>`).join("")).join("")}</tr></thead><tbody>`;
+  for (const b of benches) {
+    h += `<tr><td>${b}</td>`;
+    for (const mo of models) for (const p of PLACES) { const r = DATA.bench.find(x => x.model === mo && x.bench === b && x.place === p); const v = r ? r.rkc : null; const dark = v !== null && v > 0.5; h += `<td class="v" style="background:${v === null ? "transparent" : seq(v)};color:${dark ? "#fff" : "var(--text-primary)"}" data-tip="${b} · ${mo} · ${p}<br>RKC <b>${v === null ? "–" : v.toFixed(2)}</b>, RSC ${r ? r.rsc.toFixed(2) : "–"}">${v === null ? "–" : v.toFixed(2)}</td>`; }
+    h += "</tr>";
+  }
+  document.getElementById("t-bench").innerHTML = h + "</tbody></table>";
+  document.querySelectorAll("#t-bench td[data-tip]").forEach(td => hover(td, td.dataset.tip));
+  // models
+  placeLegend("leg-models");
+  const mods = ["Qwen3-VL-8B", "Gemma-4-E4B", "LLaVA-1.5-7B", "Qwen3.5-9B (hybrid)"];
+  for (const [key, id, mn, mx, tk] of [["rkc", "c-models-rkc", 0, 1, [0, 0.5, 1]], ["rsc", "c-models-rsc", -0.1, 0.9, [0, 0.45, 0.9]]]) {
+    const rows = []; for (const mo of mods) for (const p of PLACES) { const r = DATA.models.find(x => x.model === mo && x.place === p); if (r) rows.push({ label: p === PLACES[0] ? mo.replace(" (hybrid)", "") : "", v: r[key], color: COL[p], tip: `<b>${mo}</b> · ${p}<br>${key.toUpperCase()} <b>${f2(r[key])}</b>` }); }
+    barH(id, rows, { min: mn, max: mx, ticks: tk, padL: 104, aria: key + " by model and reading place", valueLabels: true });
+  }
+  // hybrid
+  const kindName = { hybrid: "all 896 heads, top 78", full: "softmax heads only, top 11", delta: "DeltaNet heads only, top 78" };
+  const hy = []; for (const s of ["cm-ref-qsp", "co-ref-qsp"]) for (const k of ["hybrid", "full", "delta"]) { const r = DATA.hybrid.find(x => x.setting === s && x.group === k); if (r) hy.push(r); }
+  const host = document.getElementById("c-hybrid"); host.innerHTML = `<div class="charts2"><div><p class="sub">Knockout (RKC)</p><div id="c-hy-k"></div></div><div><p class="sub">Steering (RSC)</p><div id="c-hy-s"></div></div></div>`;
+  const lab = r => (r.setting === "cm-ref-qsp" ? "comics · " : "COCO · ") + { hybrid: "all", full: "softmax", delta: "DeltaNet" }[r.group];
+  barH("c-hy-k", hy.map(r => ({ label: lab(r), v: r.rkc, color: r.group === "delta" ? "var(--series-3)" : "var(--series-1)", tip: `<b>${r.setting}</b> · ${kindName[r.group]}<br>RKC <b>${f2(r.rkc)}</b> (random ${f2(r.rkc_rand)})` })), { min: 0, max: 0.7, ticks: [0, 0.35, 0.7], padL: 124, valueLabels: true, aria: "Knockout on Qwen3.5-9B by head kind" });
+  barH("c-hy-s", hy.map(r => ({ label: lab(r), v: r.rsc, color: r.group === "delta" ? "var(--series-3)" : "var(--series-1)", tip: `<b>${r.setting}</b> · ${kindName[r.group]}<br>RSC <b>${f2(r.rsc)}</b>` })), { min: 0, max: 0.8, ticks: [0, 0.4, 0.8], padL: 124, valueLabels: true, aria: "Steering on Qwen3.5-9B by head kind" });
+  // language
+  const order = ["Knockout (photo shown)", "Steering, gentle (photo shown)", "Turn-down edit (photo shown)", "Steering, strong (photo shown)", "Zero the heads (no photo)"];
+  table("t-lang", ["Edit", "MMLU: found groups", "MMLU: random", "HotpotQA: found groups", "HotpotQA: random"], order.map(e => {
+    const a = DATA.language.find(x => x.edit === e && x.bench === "MMLU"), b = DATA.language.find(x => x.edit === e && x.bench === "HotpotQA");
+    const fmt = v => (v > 0 ? "+" : "") + v.toFixed(1); const bad = v => v < -3 ? ` style="color:var(--bad);font-weight:600"` : "";
+    return [e, `<span${bad(a.min)}>${fmt(a.min)} to ${fmt(a.max)}</span>`, fmt(a.rand), `<span${bad(b.min)}>${fmt(b.min)} to ${fmt(b.max)}</span>`, fmt(b.rand)];
+  }));
+}
+let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 150); });
+document.getElementById("themebtn").addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const next = cur === "dark" ? "light" : "dark"; document.documentElement.setAttribute("data-theme", next);
+  try { localStorage.setItem("theme", next); } catch (e) {}
+});
+try { const t = localStorage.getItem("theme"); if (t) document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+render();
+</script>
+</body>
+</html>

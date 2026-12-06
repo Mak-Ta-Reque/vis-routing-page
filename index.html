@@ -128,7 +128,7 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
 
 <nav class="toc" aria-label="Sections">
   <div class="wide">
-    <a href="#why">Why it matters</a><a href="#gap">What current practice misses</a><a href="#how">How we tested</a><a href="#findings">Findings</a><a href="#beyond">Beyond the grid</a><a href="#model-or-method">Model or method?</a><a href="#faq">FAQ</a><a href="#recipe">Recipe</a><a href="#limits">Limits</a>
+    <a href="#why">Why it matters</a><a href="#gap">What current practice misses</a><a href="#how">How we tested</a><a href="#findings">Findings</a><a href="#beyond">Beyond the grid</a><a href="#model-or-method">Model or method?</a><a href="#recipe">Recipe</a><a href="#limits">Limits</a>
     <button class="themebtn" id="themebtn" type="button">Theme</button>
   </div>
 </nav>
@@ -173,7 +173,7 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
 <section class="wide" id="how">
   <div class="wrap" style="padding:0"><h2>How we tested it</h2>
   <p>We crossed the choices made by two published methods: three places where the attention is read (last prompt token, question words, answer tokens), two question types (which panel? / find the object) and two image sets (comics, COCO) — <b>12 ways of finding heads</b>, each giving a group of 100 heads in Qwen3-VL-8B. Every group then faces the same two tests on 2×2 image grids in which the answer depends on one cell:</p>
-  <p><b>Steering (RSC)</b> pushes the heads toward one cell and asks whether the answer follows. <b>Knockout (RKC)</b> hides one cell from the heads and asks whether the answer is lost. Both are reported as a fraction of the effect of editing the image itself (1 = as strong as showing only that cell / graying it). Each group is compared with 250–500 random groups from the same layers, on 199 grids screened so that the answer really needs the cell.</p></div>
+  <p><b>Steering (RSC)</b> pushes the heads toward one cell and asks whether the answer follows. <b>Knockout (RKC)</b> hides one cell from the heads and asks whether the answer is lost. Both are reported as a fraction of the effect of editing the image itself (1 = as strong as showing only that cell / graying it). Each group is compared with 250–500 random groups from the same layers, on 199 grids screened so that the answer really needs the cell. We study the attention scores that published methods use; heads are found on comic and COCO strips and tested on ImageNet grids that share no images with them, and every choice was fixed before we scored 187 new held-out grids.</p></div>
   <figure>
     <img src="assets/overview.png" alt="Overview: twelve ways of finding heads (question type × attention source × corpus) and two causal tests, steering and knockout, on 2×2 image grids." loading="lazy">
     <figcaption>Finding heads (top) and the two tests (bottom). Every group S is compared with random groups from the same layers on the same items.</figcaption>
@@ -198,7 +198,7 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
   </div>
 
   <h3>3 · The same heads steer, but only with a gentle push</h3>
-  <p>At a gentle push (β = 3) the question-word and answer groups move the answer far more than random heads. At the default of earlier work (β = 10⁴) the steered heads put all their attention on the chosen cell and none on the question; the answer format breaks, and random heads "steer" just as well. Turning down the other cells instead of boosting one avoids this at any strength. The failure is not a rounding artifact: it is the same in float32.</p>
+  <p>At a gentle push (β = 3) the question-word and answer groups move the answer far more than random heads. At the default of earlier work (β = 10⁴) the steered heads put all their attention on the chosen cell and none on the question; the answer format breaks, and random heads "steer" just as well. Turning down the other cells instead of boosting one avoids this at any strength. The failure is not a rounding artifact: it is the same in float32. The strong push also harms language: with a photo in the prompt, MMLU drops by 18–49 points and HotpotQA by 36–54, for found and random heads alike. We also re-ran the original free-text protocol, scored by a second model that must name a panel: found heads reach 68.3% against 16.3% for layer-matched random heads — but that judge always picks a panel, and under a deterministic letter read-out the default strength no longer separates found from random heads.</p>
   <div class="card" style="margin-left:-20px;margin-right:-20px">
     <div class="legend" id="leg-beta"></div>
     <div class="charts2">
@@ -209,7 +209,7 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
   </div>
 
   <h3>4 · Steering needs few heads, blocking needs many</h3>
-  <p>With the top-k heads of each ranking, two to five heads already steer above every random group, and five give half of the effect at 100. Knockout stays near zero up to about 10 heads and needs about 60–100. One head (layer 18, head 14) explains a dip at 50 heads in all four question-word rankings: adding it halves knockout. On Gemma-4, four heads already block.</p>
+  <p>With the top-k heads of each ranking, two to five heads already steer above every random group, and five give half of the effect at 100. Knockout stays near zero up to about 10 heads and needs about 60–100. One head (layer 18, head 14) explains a dip at 50 heads in all four question-word rankings: adding it halves knockout. Blocking is harder because other heads take over when some are blocked, so a group must cover most of the paths from the region to the answer. The number needed depends on the model: on Gemma-4, four heads already block.</p>
   <div class="card" style="margin-left:-20px;margin-right:-20px">
     <div class="legend" id="leg-k"></div>
     <div class="charts2">
@@ -220,7 +220,7 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
   </div>
 
   <h3>5 · A claim that a model "needs" some heads must name the test</h3>
-  <p>Knockout says the last-token heads do not matter. But when we swap their outputs with those of a run where the cell is grayed, two of them carry the cell's content — and on Gemma-4 all four do (66–95% of the image effect). Mean and resample ablation of their outputs agree. These heads take the cell's content from elsewhere when their attention to it is cut. Knockout applied only while the heads read the question gives 89–94% of the full effect; applied only at the last row it gives nothing.</p>
+  <p>Knockout says the last-token heads do not matter. But when we swap their outputs with those of a run where the cell is grayed, two of them carry the cell's content — and on Gemma-4 all four do (66–95% of the image effect). Mean and resample ablation of their outputs agree. The tests differ because knockout only stops a head from attending to the cell, while earlier layers have already mixed the cell's content into the text positions; patching replaces what the head writes, whatever the source. Knockout applied only while the heads read the question gives 89–94% of the full effect; applied only at the last row it gives nothing.</p>
 </section>
 
 <section class="wrap" id="beyond">
@@ -243,7 +243,7 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
   </div>
 
   <h3>A model with linear-attention layers</h3>
-  <p>Qwen3.5-9B has 8 softmax-attention layers and 24 linear (Gated DeltaNet) layers with no attention matrix. We decomposed each DeltaNet head's output exactly into the contributions of earlier tokens, scored all 896 heads, and edited DeltaNet heads through their write gate. Many DeltaNet heads look at the image and enter the top groups — but they do not carry it to the answer: the image reaches the answer through the softmax layers.</p>
+  <p>Qwen3.5-9B has 8 softmax-attention layers and 24 linear (Gated DeltaNet) layers with no attention matrix. We decomposed each DeltaNet head's output exactly into the contributions of earlier tokens, scored all 896 heads, and edited DeltaNet heads through their write gate. Many DeltaNet heads look at the image and enter the top groups — but they do not carry it to the answer: the image reaches the answer through the softmax layers. The two edits are analogues, not the same operation: a zero write gate keeps the region out of a DeltaNet head's memory, as a strong negative attention bias keeps it out of a softmax head; a zero edit changes nothing and the decomposition reproduces each layer exactly.</p>
   <div class="card" style="margin-left:-20px;margin-right:-20px">
     <h4>Qwen3.5-9B: which heads do the work?</h4><p class="sub">Question-word groups (comics / COCO, referring question); 100 grids</p>
     <div id="c-hybrid"></div>
@@ -275,18 +275,6 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
   </div>
 </section>
 
-<section class="wrap faq" id="faq">
-  <h2>Questions we asked ourselves</h2>
-  <details><summary>Why rank heads by attention instead of by their causal effect?</summary><p>Because that is what published methods do, and we want to know when it works. A selector that ignores attention (gradient × activation) finds mostly other heads: three of its four groups steer like the attention groups, but only one blocks strongly. We have not yet compared against heads chosen greedily by their causal effect.</p></details>
-  <details><summary>Why does steering need so few heads and blocking so many?</summary><p>Steering adds a signal; a few heads carrying the push are enough. Blocking must remove a signal that many heads carry, and others take over: one head (layer 18, head 14) even halves knockout when it joins a group, and last-token heads still carry the region after their attention to it is cut. The gap is model-specific: Gemma-4 blocks with four heads. A direct redundancy measure is planned.</p></details>
-  <details><summary>Did you test the original steering protocol?</summary><p>Yes. The released code gives the same top-100 heads. Their free-text, judge-scored protocol gives 68.3% for the found heads vs 16.3% for layer-matched random heads — but the judge must always name a panel, which can inflate accuracy. Under a deterministic letter read-out, the default push (β = 10⁴) does not separate found from random heads. A stricter re-scoring of the original protocol is planned.</p></details>
-  <details><summary>Does a strong push damage language?</summary><p>Yes. At β = 10⁴ MMLU drops by 18–49 points and HotpotQA by 36–54 (random heads too). Knockout, gentle steering and the turn-down edit stay within about one point.</p></details>
-  <details><summary>Why do knockout and activation patching disagree?</summary><p>Knockout stops a head from attending to the region, but the head can still get the region's content from text positions that earlier layers already mixed. Patching and ablation replace what the head writes, whatever the source. That is why a claim that a model "needs" some heads must name the test.</p></details>
-  <details><summary>Are the edits on linear (DeltaNet) layers really comparable?</summary><p>They are analogues, not the same operation: a zero write gate keeps the region out of a head's memory, as a −10⁴ attention bias keeps it out of a softmax head. We checked that a zero edit changes nothing, that the hooks act in every layer and that our decomposition reproduces each layer exactly. A positive control on a recall task is planned to rule out a weak edit.</p></details>
-  <details><summary>Are discovery, tuning and testing on separate data?</summary><p>Heads are found on comic and COCO strips; tests use ImageNet grids with no shared images. Push strength and head count come from sweeps; then everything was fixed and 187 new grids were scored, and all predictions held.</p></details>
-  <details><summary>What is new compared with earlier visual-head work?</summary><p>Earlier methods are two cells of our 12-setting design, and the reading place — not the score family — decides blocking. The standard steering check cannot tell found from random heads; steering and blocking need different numbers of heads; knockout and output removal disagree; and a hybrid model routes the image through its softmax layers. We do not claim a full circuit.</p></details>
-</section>
-
 <section class="wrap" id="recipe">
   <h2>A recipe for finding and checking heads</h2>
   <ol class="recipe">
@@ -302,7 +290,7 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
 <section class="wrap" id="limits">
   <h2>Limits of this study</h2>
   <p>The grid cells hold one nameable object each; on captions all effects are smaller. Steering at β = 3 transfers weakly to LLaVA-1.5. Our edits act on softmax attention, and on the hybrid model only its softmax layers matter for the image. The heads that read the image also matter for text without an image, so we do not call them purely visual. The strength sweep and the tests of the steering edits use 10 random groups, so they give ranks but no multiple-comparison correction; knockout on the main table uses 500.</p>
-  <p><b>Not yet tested:</b> heads chosen by their causal effect, a direct redundancy measure, pairwise head interactions, the paths that take over after knockout, a positive control for the linear-layer edit, other image resolutions, and a stricter scoring of the original steering protocol. These are the next experiments.</p>
+  <p>We choose heads by published scores, not by their causal effect. We have not yet measured redundancy or interactions between heads directly, traced the paths that take over after knockout, tested the linear-layer edit on a task that needs those layers, varied the image resolution, or re-scored the original steering protocol with a stricter judge.</p>
   <div class="note">Numbers on this page are from the accompanying study (Qwen3-VL-8B main table: 199 leak-screened 2×2 ImageNet grids, top-100 heads, 250–500 layer-matched random groups; other models and datasets as stated). Hover any chart for exact values, or open "Show the numbers".</div>
 </section>
 </main>

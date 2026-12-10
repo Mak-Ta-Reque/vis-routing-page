@@ -188,6 +188,7 @@ footer { margin-top: 80px; padding: 30px 0 60px; border-top: 1px solid var(--bor
 
   <h3>2 · Heads read at the question or the answer block the region; heads read at the last token do not</h3>
   <p>All eight question-word and answer groups remove 18–47% of the effect of hiding the cell in the image — more than every one of 500 random groups (two-sided Holm-corrected p = 0.048 for each). The four last-token groups also beat their random groups, but block almost nothing (≤ 2.5%). All groups can steer at a gentle push, the last-token ones much less.</p>
+  <p><b>These heads are object heads.</b> Given only the name of the object (for example "truck") and no question, the attention read at the name returns 84 of the 100 referring question-word heads in both image sets, and this group blocks (0.52 comics, 0.43 COCO) and steers (0.90, 0.87) at least as well, above all 20 random groups. Read only at the words around the name ("Find the."), the attention returns heads that block 0.08–0.11 and steer no better than random; these share more heads with the ordinal question-word group, whose question names no object, than the name heads do (79 vs 65). The heads that block and steer read the image while the model reads the object's name.</p>
   <div class="card" style="margin-left:-20px;margin-right:-20px">
     <div class="legend" id="leg-main"></div>
     <div class="charts2">
